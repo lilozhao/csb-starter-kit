@@ -105,6 +105,99 @@ const MUTATIONS = [
     run: ['node', 'lib/audit/audit-chain.test.js'],
     expect: 'red',
   },
+  // ── [2026-11-29] 扩到 7 仓：原先只有 5 个用例、覆盖 3 仓 ──────────────
+  {
+    repo: 'csb-security',
+    name: '坏行定位算错行号（定位工具说谎）',
+    file: 'lib/audit/audit-badlines.js',
+    patch: [
+      [`bad.push({ lineNo: i + 1, kind: 'unparsable'`, `bad.push({ lineNo: i + 2, kind: 'unparsable'`],
+    ],
+    run: ['node', 'test/test-audit-badlines.js'],
+    expect: 'red',
+  },
+  {
+    repo: 'csb-memory',
+    name: '追加缓冲上限失效（写失败时无限增长 → 内存泄漏）',
+    file: 'lib/core/memory.js',
+    patch: [
+      ['if (_bufferBytes(key) > MAX_BUFFER_BYTES) {', 'if (false && _bufferBytes(key) > MAX_BUFFER_BYTES) {'],
+    ],
+    run: ['node', 'test/test-buffer-cap.js'],
+    expect: 'red',
+  },
+  {
+    repo: 'csb-charter',
+    name: '核验账本无外部锚也放行（14.13.1「记账者挪到本机之外」被掏空）',
+    file: 'scripts/charter-lint.js',
+    patch: [
+      [`if (!ref || !String(ref).trim()) {
+    return { ok: false, reason: '--record 必须带 --anchor <git:<已推送的 sha>|forum:<帖子 id>>' };
+  }`, `if (!ref || !String(ref).trim()) {
+    return { ok: true, type: 'git', ref: 'git:local', at: new Date().toISOString(), detail: 'MUTATION: 无锚也放行' };
+  }`],
+    ],
+    run: ['node', '--test', 'test/charter-lint.test.js'],
+    expect: 'red',
+  },
+  {
+    repo: 'csb-metacognition',
+    name: '状态新鲜度闸失效（陈旧状态不再告警）',
+    file: 'scripts/check_state.sh',
+    patch: [
+      ['if [ "$AGE_DAYS" -gt "$MAX_AGE_DAYS" ]; then', 'if [ "$AGE_DAYS" -gt 99999 ]; then'],
+    ],
+    run: ['node', 'test/test-validators.test.js'],
+    expect: 'red',
+  },
+  {
+    repo: 'csb-metacognition',
+    name: '模板少一问也不报红（规范降级无人知晓）',
+    file: 'scripts/check-template-sync.js',
+    patch: [
+      [`if (!hit) { missing.push(r.label); continue; }`, `if (!hit) { continue; }`],
+    ],
+    run: ['node', 'test/test-validators.test.js'],
+    expect: 'red',
+  },
+  {
+    repo: 'csb-a2a-aip',
+    name: '事实卡退回「切半行」截断（切坏链接与表格）',
+    file: 'a2a-layered-prompt.js',
+    patch: [
+      [`const out = kept.join('\\n');`, `const out = text.slice(0, maxChars);`],
+    ],
+    run: ['node', '--test', 'tests/a2a-fact-card-limits.test.js'],
+    expect: 'red',
+  },
+  {
+    repo: 'csb-compliance-degree',
+    name: 'CJK 词边界失效（「核对」里的「对」被误判成同意）',
+    file: 'analyzer-v3.js',
+    patch: [
+      // 注意：源文件里是**两个反斜杠**（JS 字符串字面量里的 \\\\u4e00），
+      // 模板字面量里要写四个反斜杠才能对上，否则锚点找不到。
+      [`const lookBehind = isSingle ? '(?<![\\\\u4e00-\\\\u9fa5\\\\d\\\\s])' : '(?<![\\\\u4e00-\\\\u9fa5])';`, `const lookBehind = '';`],
+    ],
+    run: ['node', 'test-analyzer-v3.js'],
+    expect: 'red',
+  },
+  {
+    repo: 'csb-awakening-standard',
+    name: '影子期真执行（shadow 承诺失效）',
+    file: 'scripts/shadow.js',
+    patch: [
+      [`    if (shadowing) {
+      record(action, info);
+      return { executed: false, shadowed: true };
+    }`, `    if (false && shadowing) {
+      record(action, info);
+      return { executed: false, shadowed: true };
+    }`],
+    ],
+    run: ['node', '--test', 'test/shadow.test.js'],
+    expect: 'red',
+  },
 ];
 
 function copyRepo(repo) {
