@@ -49,7 +49,17 @@ function readPkg(dir) {
 /** 在源码里找硬编码的本仓版本号（排除 CHANGELOG/README/tests/lock/node_modules） */
 function findHardcoded(dir, version) {
   const hits = [];
-  const skipDirs = new Set(['node_modules', '.git', 'legacy', 'dist', 'build', 'coverage', 'forum-archive']);
+  const skipDirs = new Set(['node_modules', '.git', 'legacy', 'dist', 'build', 'coverage', 'forum-archive',
+    // [2026-11-29 修] 测试目录里的版本号是「断言值」，不是「声明本仓版本」——
+    //   原来只按文件名（*.test.* / *.spec.*）排除，于是 test/test-integration.js 这种
+    //   命名会被报成「源码硬编码版本号」——**假红**。假红比假绿更费人：
+    //   报多了，大家就不看它了。
+    'test', 'tests', '__tests__', 'spec', 'specs',
+    // [2026-11-29 修] data/ 是**运行时快照**（注册表快照、评测结果…），
+    //   里面的 version 是「当时那台机器的版本」，不是本仓的声明。
+    //   8 仓审查的原始口径就是「C2 源码不硬编码（排除 data/ 快照与注释）」——
+    //   原来只排除了注释，data/ 一直漏着，于是 a2a / aep 每次都被报成版本问题。
+    'data']);
   const skipFiles = /^(CHANGELOG|CHANGES|HISTORY|README|package-lock\.json)/i;
 
   const walk = (d, depth) => {
@@ -66,6 +76,9 @@ function findHardcoded(dir, version) {
       if (!/\.(js|mjs|cjs|json|sh|py)$/.test(e.name)) continue;
       if (skipFiles.test(e.name)) continue;
       if (/\.(test|spec)\./.test(e.name)) continue;
+      // [2026-11-29 修] 仓根的 test-*.js / *_test.js / test_*.js 也是测试文件
+      //   （原来只认 *.test.*，于是 test-integration.js 被报成「源码硬编码版本号」）
+      if (/^(test[-_]|[a-z0-9-]+_test\.)/i.test(e.name)) continue;
       if (e.name === 'package.json') continue; // 这就是事实源本身
       // 仓级配置文件由 C1 单独做一致性校验（见 checkRepo），这里不按"源码硬编码"处理
       if (e.name === 'config.json' || e.name === 'config.defaults.json') continue;
@@ -79,6 +92,10 @@ function findHardcoded(dir, version) {
       while ((m = re.exec(text)) !== null) {
         const line = text.slice(0, m.index).split('\n').length;
         const lineText = text.split('\n')[line - 1] || '';
+        // [2026-11-29 修] 注释行不是「声明」——注释里提到版本号是**说明**，不是**事实源**。
+        //   原来只排除含「历史/此前/旧/迁移…」等词的注释，于是
+        //   `// 审计点名：CHARTER 头部 v1.3.0 / README badge v1.3.0 …` 这类注释被报成硬编码。
+        if (/^\s*(\/\/|\/\*|\*|#|<!--|--)/.test(lineText)) continue;
         // 排除注释里的历史版本说明（含「历史」「原」「此前」「→」等词）
         if (/(历史|此前|原来|旧|迁移|since|until|was|from)/.test(lineText)) continue;
         // 排除 fallback 形态 `x.version || '1.0.0'` —— 那是"别的东西没版本时给个默认"，不是本仓版本
