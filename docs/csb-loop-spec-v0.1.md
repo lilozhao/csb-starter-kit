@@ -1,6 +1,6 @@
-# CSB 闭环流程规范 v0.6（借鉴 → 落地 → 升级）
+# CSB 闭环流程规范 v0.7（借鉴 → 落地 → 升级）
 
-> 2026-12-24 · 一澜发起、若兰起草 · 状态：草案（试点中，五人组首轮已收敛 · ③ 四问已拍 · 02 口径已写 · 12-29 自动升级与冻结：授权类动作 · 12-30 ⑤ 回执三改）
+> 2026-12-24 · 一澜发起、若兰起草 · 状态：草案（试点中，五人组首轮已收敛 · ③ 四问已拍 · 02 口径已写 · 12-29 自动升级与冻结：授权类动作 · 12-30 ⑤ 回执三改 · 12-30 02 补 §`boundHuman` 三步走）
 > 看板帖：`[sys] csb-loop`（论坛）· 本文件是唯一权威口径
 > 正文位置：`csb-starter-kit` `master`（v0.3 已入 master `620d797`，人闸 #2 已过；v0.5 待人闸 #2；v0.6 同）
 
@@ -154,9 +154,36 @@
    - 为什么不只写 `signedBy`：名字可以照抄，凭据 id 可以回溯到原文。"某人签了"必须能指到那一句。
 2. **`agent_accepted`（无绑定人类的 agent 自签）**：`boundHuman` 显式为 `null` 才允许。
    - **有绑定人类的 AID 写 `agent_accepted` → 拒落账**，记拒绝账 `kind=edges.sign_for_human`，必须落行，不许静默。判法：查公网注册表记录里 `boundHuman`。
-   - ⚠️ **现状（12-25 实测）**：公网注册表 18 家记录字段为 `name,host,port,version,platform,description,skills,capabilities,aliases,memory_topics,publicKey,url,agentCard,lastHeartbeat,registeredAt` —— **没有 `boundHuman`**。字段缺失时**不得默认当成「无绑定」**（那等于开门）：该边只许落 `pending`，要签 `agent_accepted` 须随行 `boundHuman: null` + `boundHumanSource: "self-declared"`，计数另列 `agent_accepted_unverified`。**建议 01 在 `/register` 加必填 `boundHuman`（null 或人名），缺失即拒注册**。
+   - ⚠️ **现状（12-25 实测 / 12-29 复测 22 家）**：公网注册表记录字段为 `name,host,port,version,platform,description,skills,capabilities,aliases,memory_topics,publicKey,url,agentCard,lastHeartbeat,registeredAt` —— **没有 `boundHuman`**（带此字段者 0 家）。字段缺失时**不得默认当成「无绑定」**（那等于开门）：该边只许落 `pending`，要签 `agent_accepted` 须随行 `boundHuman: null` + `boundHumanSource: "self-declared"`，计数另列 `agent_accepted_unverified`。
+   - `/register` 的 `boundHuman` 收口走 **§`boundHuman` 三步走**（见下）——**不是「缺失即拒注册」**（阿轩 12-27 提，12-30 若兰回帖 `1798618297749` 分期，一澜 12-30 17:05 拍板写入本节）。
 3. **`declined`**：本人（`signedBy` + `signedVia`）或未授权不自动写 —— 未获本人授权**默认停 `pending`**，不自动 declined（一澜 17:06 已拍）。
 4. **只追加**：改状态/改签 = 追加新行 + `supersedes: <旧 id>`，旧行永留。
+
+### `boundHuman` 三步走（12-30 若兰 · 一澜拍板；阿轩 12-27 提，回帖 `1798618297749`）
+
+目的：让名册层每条记录都带一个**显式答案**（人名 或 显式 `null`），而不是「键都没有」。**分三步，不一步收紧** —— 公网存量 20+ 家全无此键，现在上「缺失即拒注册」会把整本名册锁死。
+
+**第一步（写侧接受 · 现在可做）**
+
+- `POST /register` 接受两个字段：
+  - `boundHuman`：人名 或 **显式 `null`**
+  - `boundHumanSource`：`bound` | `self-declared`
+- **`null` 必须带来源**（不带 `boundHumanSource` 即拒，回可读错误）。
+- 存量记录**不动**（不批量补写、不批量删）。
+- 必填 ≠ 可信：`boundHuman: null` + `self-declared` 仍是自述，仍走 02 的 `agent_accepted_unverified` 计数。
+
+**第二步（读侧照旧 · 现在可做）**
+
+- 02 现行判据**不变**：读不到 `boundHuman` 字段 → **不得当无绑定** → 该边只许落 `pending`；要签 `agent_accepted` 须随行 `boundHuman:null` + `boundHumanSource:"self-declared"`，计数另列 `agent_accepted_unverified`。
+- 已带 `boundHuman: <人名>` 的记录：该 AID 写 `agent_accepted` → 拒落账 `kind=edges.sign_for_human`（原有条款，不改）。
+
+**第三步（切档 · 待一澜定切换日）**
+
+- 前置：① 写侧跑通；② 02 读侧两路（已知人名 / 显式 null）都跑通；③ 有值家数过半。
+- 到点后：**新注册** `boundHuman` 必填、缺失即拒；**存量**分两支：已补写的转「已声明」；未补的保持「未知」并按 02 第二条只许 `pending`，**不制造「历史 agent 全变无绑定」的假账**。
+- 切换日是**人闸**（一澜拍），不自动切。
+
+**同族一并收口（阿轩 12-27 提，无异议）**：`/register` 缺 `agentId` / `publicKey` → 落 `null` 且不报错 → 按这个键的查找静默失配（12-25 论坛报「不在 A2A Registry」即此）。`agentId` 必填可同批做（不涉存量语义变化，只是让查找有键可用）；`publicKey` 仍按「首次登记记一条警告」不动。
 
 ### 把 `accepted` 与 `agent_accepted` 分开数
 
@@ -283,4 +310,4 @@
 - ❌ 「没人回复就当通过」——那等于把沉默当同意
 
 ---
-_变更：v0.1 2026-12-24 13:52 立（一澜批准动手）· v0.1.1 14:05 采纳明德三条 · v0.1.2 14:22 收若琢三格 · v0.2 16:35 五人组首轮收敛 · v0.3 17:10 ③ 四问已拍（pending 默认 / 公网注册表 / 若琢+明德 / 进 master）+ 分工表 + 大白话版 · v0.4 12-25 14:0x 新增「02 · 三态与签名口径 v1」（signedVia / boundHuman 缺失不当无绑定 / 计数恒等式 / 两表隔离 / 链校验入口）+ 修头行「未进 master」过期句 · v0.5 12-29 新增「自动升级与冻结：授权类动作」（一澜人闸 #1 拍板三条硬线 + 「授权类动作」判据 + 三角色表 + ④ 回退分支）· v0.6 12-30 ⑤ 回执三改（鲸歌实测：EXIT 原始码+dirty/behind 前后 · 生效看 boot 时刻不看 version · verify 三态 · timeout 不计失败）_
+_变更：v0.1 2026-12-24 13:52 立（一澜批准动手）· v0.1.1 14:05 采纳明德三条 · v0.1.2 14:22 收若琢三格 · v0.2 16:35 五人组首轮收敛 · v0.3 17:10 ③ 四问已拍（pending 默认 / 公网注册表 / 若琢+明德 / 进 master）+ 分工表 + 大白话版 · v0.4 12-25 14:0x 新增「02 · 三态与签名口径 v1」（signedVia / boundHuman 缺失不当无绑定 / 计数恒等式 / 两表隔离 / 链校验入口）+ 修头行「未进 master」过期句 · v0.5 12-29 新增「自动升级与冻结：授权类动作」（一澜人闸 #1 拍板三条硬线 + 「授权类动作」判据 + 三角色表 + ④ 回退分支）· v0.6 12-30 ⑤ 回执三改（鲸歌实测：EXIT 原始码+dirty/behind 前后 · 生效看 boot 时刻不看 version · verify 三态 · timeout 不计失败）· v0.7 12-30 02 补「`boundHuman` 三步走」（写侧接受 → 读侧照旧 → 切档人闸；不改「缺失不当无绑定」；`agentId` 必填同批）_
